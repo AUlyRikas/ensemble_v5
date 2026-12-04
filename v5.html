@@ -209,17 +209,27 @@
 <script>
 (function() {
     var loaded = false;
-    var timeout = setTimeout(function() {
-        if (!loaded) {
-            var fb = document.createElement('script');
-            fb.src = 'https://raw.githubusercontent.com/AUlyRikas/ensemble_v5/main/ensemble_data_v5.js?v=' + Date.now();
-            fb.onload = function() { loaded = true; };
-            document.head.appendChild(fb);
+
+    function afterLoad() {
+        loaded = true;
+        if (window.__pwdOk && typeof loadLive === 'function') {
+            try { loadLive(); } catch(e) { console.log(e); }
         }
-    }, 3000);
+    }
+
+    function fallback() {
+        var fb = document.createElement('script');
+        fb.src = 'https://raw.githubusercontent.com/AUlyRikas/ensemble_v5/main/ensemble_data_v5.js?v=' + Date.now();
+        fb.onload = afterLoad;
+        document.head.appendChild(fb);
+    }
+
+    var timeout = setTimeout(function() { if (!loaded) fallback(); }, 3000);
+
     var pr = document.createElement('script');
     pr.src = 'ensemble_data_v5.js?v=' + Date.now();
-    pr.onload = function() { loaded = true; clearTimeout(timeout); };
+    pr.onload = function() { clearTimeout(timeout); afterLoad(); };
+    pr.onerror = function() { clearTimeout(timeout); fallback(); };
     document.head.appendChild(pr);
 })();
 </script>
@@ -239,6 +249,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 function checkPwd(){
     if(document.getElementById('pwd').value==='135999'){
+        window.__pwdOk = true;
         document.getElementById('lock').style.display='none';
         document.getElementById('app').style.display='block';
         initAll();
