@@ -2,7 +2,12 @@ name: 每日自动更新预测
 
 on:
   schedule:
-    - cron: '30 16 * * *'
+    - cron: '0 14 * * *'   # 北京 22:00
+    - cron: '0 17 * * *'   # 北京 01:00
+    - cron: '0 20 * * *'   # 北京 04:00
+    - cron: '0 23 * * *'   # 北京 07:00
+    - cron: '0 2 * * *'    # 北京 10:00
+    - cron: '0 5 * * *'    # 北京 13:00
   workflow_dispatch:
 
 jobs:
@@ -25,27 +30,52 @@ jobs:
           python -m pip install --upgrade pip
           pip install requests
 
-      - name: 调试文件结构
+      - name: 检查 API 是否有新数据
+        id: check
         run: |
-          echo "=== 当前目录 ==="
-          pwd
-          echo "=== 根目录文件列表 ==="
-          ls -la
-          echo "=== 查找 ensemble_v5.py ==="
-          find . -name "ensemble_v5.py"
+          python - <<'PY'
+          import sys, os
+          sys.path.insert(0, 'mark6')
+          fresh = "1"
+          try:
+              from shuju_loader import fetch_api_data, load_local_data
+              remote = fetch_api_data(2026)
+              local = load_local_data(2026)
+              if not remote:
+                  print("API 无数据，跳过")
+                  fresh = "0"
+              else:
+                  remote_latest = sorted(remote, key=lambda x: str(x.get('expect','')))[-1].get('expect','?')
+                  local_latest = local[-1].get('expect','?') if local else 'None'
+                  print(f"API最新={remote_latest} 本地最新={local_latest}")
+                  fresh = "1" if remote_latest != local_latest else "0"
+          except Exception as e:
+              print(f"校验失败，默认尝试更新: {e}")
+              fresh = "1"
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f"fresh={fresh}\n")
+          print(f"fresh={fresh}")
+          PY
 
       - name: 运行 V5.1 预测
+        if: steps.check.outputs.fresh == '1'
         run: python ensemble_v5.py --output --auto-update
 
-      - name: 更新时间戳到 v5.html（强制刷新页面缓存）
+      - name: 更新时间戳到 v5.html
+        if: steps.check.outputs.fresh == '1'
         run: |
           sed -i '/<!-- updated:/d' v5.html
           echo "<!-- updated: $(date -u) -->" >> v5.html
 
       - name: 提交更新后的文件
+        if: steps.check.outputs.fresh == '1'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ensemble_data_v5.js v5.html mark6/*.json oracle记录/
           git diff --staged --quiet || git commit -m "自动更新预测数据"
-          git push
+          for i in 1 2 3; do
+            git push && break
+            echo "Push 失败，5秒后重试 (第 $i 次)..."
+            sleep 5
+          done
